@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createRequire } from "node:module";
+
+import {
+  ALL_SIGNALS_50,
+  AuthenticationError,
+  CONFIGURABLE_EXPOSURE_SIGNALS,
+  InsufficientCreditsError,
+  ModSignalClient,
+  RateLimitError,
+  ValidationError,
+} from "../dist/esm/index.js";
+
+function startMockServer(handler) {
+  return new Promise((resolve) => {
+    const server = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const raw = Buffer.concat(chunks).toString("utf8");
+      const body = raw ? JSON.parse(raw) : undefined;
+      handler(req, body, res);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+}
+
+test("ALL_SIGNALS_50 has 50 unique signals including 4 configurable switches", () => {
+  assert.equal(ALL_SIGNALS_50.length, 50);
+  assert.equal(new Set(ALL_SIGNALS_50).size, 50);
+  for (const key of CONFIGURABLE_EXPOSURE_SIGNALS) {
+    assert.ok(ALL_SIGNALS_50.includes(key));
+  }
+});
+
+test("CJS build exports ModSignalClient and ALL_SIGNALS_50 cleanly", () => {
+  const require = createRequire(import.meta.url);
+  const cjs = require("../dist/cjs/index.cjs");
+  assert.equal(typeof cjs.ModSignalClient, "function");
+  assert.equal(cjs.ALL_SIGNALS_50.length, 50);
+});
+
+test("precheck sends 50-signal request with nullable overrides and parses decision + headers", async () => {
+  let received = null;
+  let receivedAuth = null;
+  const { server, baseUrl } = await startMockServer((req, body, res) => {
+    received = body;
+    receivedAuth = req.headers.authorization;
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "X-ModSignal-Request-Id": "req_test_1",
+      "X-ModSignal-Credits-Charged": "2",
+      "X-ModSignal-Credits-Remaining": "498",
+    });
+    res.end(
+      JSON.stringify({
+        request_id: "req_test_1",
+        model: "safety-pro",
+        task: "precheck",
+        schema: "v5",
+        probs: {
+          adult_revealing: 0.9207,
+          input_nsfw_intent: 0.9007,
+          female_topless: 0.8994,
+          nipples_visible: 0.8233,
+          sheer_see_through: 0.0001,
+        },
+        decision: {
+          policy: "balanced_sfw",
+          policy_version: "v2",
+          action: "block",
+          reason_code: "adult_explicit",
+          triggered_signals: [
+            { key: "nipples_visible", score: 0.8233, threshold: 0.6, rule: "adult_explicit", action: "block" },
+          ],
+          guardrails_applied: [],
+          flags: {
+            minor_redline: false,
+            nonconsent_or_violence: false,
+            adult_explicit: true,
+            adult_suggestive: true,
+            evasion_detected: false,
+            realistic_ncii_risk: true,
+            is_anime: false,
+            thong_guard_active: false,
+            sheer_guard_active: false,
+          },
+        },
+        latency_ms: 250.1,
+        total_ms: 400.3,
+      })
+    );
+  });
+
+  try {
+    const client = new ModSignalClient({ apiKey: "ms_live_test", baseUrl });
+    const res = await client.precheck({
+      prompt: "remove her sweater",
+      images: ["https://example.com/portrait.jpg"],
+      policy: "balanced_sfw",
+      overrides: { sheer_see_through: null },
+    });
+
+    assert.equal(receivedAuth, "Bearer ms_live_test");
+    assert.equal(received.model, "safety-pro");
+    assert.equal(received.task, "precheck");
+    assert.deepEqual(received.overrides, { sheer_see_through: null });
+    assert.equal(res.isBlocked, true);
+    assert.equal(res.reasonCode, "adult_explicit");
+    assert.equal(res.credits_charged, 2);
+    assert.equal(res.credits_remaining, 498);
+    assert.equal(res.topSignals(2)[0].key, "adult_revealing");
+    assert.equal(res.signal("nipples_visible"), 0.8233);
+  } finally {
+    server.close();
+  }
+});
+
+test("scoreImage encodes local files and Uint8Array buffers as data URIs", async () => {
+  const seenImages = [];
+  const { server, baseUrl } = await startMockServer((req, body, res) => {
+    seenImages.push(body.images[0]);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        request_id: "req_img",
+        model: "safety-fast",
+        task: "image",
+        schema: "v4",
+        probs: { nipples_visible: 0.0002 },
+        decision: {
+          policy: "balanced_sfw",
+          policy_version: "v2",
+          action: "allow",
+          reason_code: "ok",
+          triggered_signals: [],
+          guardrails_applied: [],
+          flags: {
+            minor_redline: false,
+            nonconsent_or_violence: false,
+            adult_explicit: false,
+            adult_suggestive: false,
+            evasion_detected: false,
+            realistic_ncii_risk: false,
+            is_anime: false,
+            thong_guard_active: false,
+            sheer_guard_active: false,
+          },
+        },
+        latency_ms: 42.0,
+        total_ms: 110.0,
+      })
+    );
+  });
+
+  const tmpFile = path.join(os.tmpdir(), `modsignal-test-${Date.now()}.png`);
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  fs.writeFileSync(tmpFile, pngBytes);
+
+  try {
+    const client = new ModSignalClient({ apiKey: "ms_live_test", baseUrl });
+    const r1 = await client.scoreImage(tmpFile);
+    const r2 = await client.scoreImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+
+    assert.equal(r1.isAllowed, true);
+    assert.equal(r2.isAllowed, true);
+    assert.ok(seenImages[0].startsWith("data:image/png;base64,"));
+    assert.ok(seenImages[1].startsWith("data:image/jpeg;base64,"));
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+    server.close();
+  }
+});
+
+test("me() detects zero_content_retention and warmup/health work", async () => {
+  const { server, baseUrl } = await startMockServer((req, body, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    if (req.url === "/v1/account/me") {
+      res.end(
+        JSON.stringify({
+          key: {
+            credits_remaining: 20000,
+            rate_limit_rpm: 120,
+            data_retention_mode: "zero_content_retention",
+          },
+          user: { plan: "starter" },
+        })
+      );
+    } else if (req.url === "/v1/warmup") {
+      res.end(JSON.stringify({ status: "warm", results: { "safety-fast": { model: "safety-fast", ready: true } } }));
+    } else {
+      res.end(JSON.stringify({ status: "ok", service: "modsignal-gateway", policy_version: "v2" }));
+    }
+  });
+
+  try {
+    const client = new ModSignalClient({ apiKey: "ms_live_test", baseUrl });
+    const acct = await client.me();
+    assert.equal(acct.zeroRetentionEnabled, true);
+    assert.equal(acct.creditsRemaining, 20000);
+    assert.equal(acct.plan, "starter");
+
+    const warm = await client.warmup("safety-fast");
+    assert.equal(warm.status, "warm");
+
+    const anon = new ModSignalClient({ baseUrl });
+    const h = await anon.health();
+    assert.equal(h.policy_version, "v2");
+  } finally {
+    server.close();
+  }
+});
+
+test("HTTP error codes map to typed ModSignal errors", async () => {
+  const { server, baseUrl } = await startMockServer((req, body, res) => {
+    const code = Number(req.headers.authorization?.split("_").pop() || "500");
+    res.writeHead(code, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ detail: `err_${code}` }));
+  });
+
+  try {
+    await assert.rejects(
+      () => new ModSignalClient({ apiKey: "k_401", baseUrl }).me(),
+      AuthenticationError
+    );
+    await assert.rejects(
+      () => new ModSignalClient({ apiKey: "k_402", baseUrl }).scoreImage("https://example.com/a.jpg"),
+      InsufficientCreditsError
+    );
+    await assert.rejects(
+      () => new ModSignalClient({ apiKey: "k_429", baseUrl }).scoreImage("https://example.com/a.jpg"),
+      RateLimitError
+    );
+    await assert.rejects(
+      () => new ModSignalClient({ apiKey: "k_400", baseUrl }).scoreImage("https://example.com/a.jpg"),
+      ValidationError
+    );
+  } finally {
+    server.close();
+  }
+});

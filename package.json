@@ -1,0 +1,52 @@
+{
+  "name": "modsignal",
+  "version": "0.1.0",
+  "description": "Official zero-dependency TypeScript/JavaScript SDK for ModSignal — 50-signal cross-modal pre-generation & visual content safety API.",
+  "keywords": [
+    "modsignal",
+    "content-moderation",
+    "ai-safety",
+    "nsfw-detection",
+    "image-moderation",
+    "video-moderation",
+    "prompt-moderation",
+    "guardrails",
+    "typescript",
+    "sdk"
+  ],
+  "homepage": "https://modsignal.dev",
+  "bugs": {
+    "url": "https://github.com/modsignal-dev/modsignal-js/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/modsignal-dev/modsignal-js.git"
+  },
+  "license": "MIT",
+  "author": "Astra Works <support@modsignal.dev>",
+  "type": "module",
+  "main": "./dist/cjs/index.cjs",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/client.test.mjs",
+    "prepublishOnly": "npm run build && npm test"
+  }
+}
