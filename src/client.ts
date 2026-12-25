@@ -194,25 +194,23 @@ export class ScoreResult implements ScoreResponseData {
 
 export class AccountInfo {
   public readonly raw: AccountMeData;
+  public readonly keyId?: string;
+  public readonly keyPrefix?: string;
   public readonly creditsRemaining: number;
+  public readonly creditsUsed: number;
   public readonly plan: string;
   public readonly dataRetentionMode: string;
-  public readonly rateLimitRpm?: number;
+  public readonly rateLimitPerMin?: number;
 
   constructor(data: AccountMeData) {
     this.raw = data;
-    this.creditsRemaining =
-      data.key?.credits_remaining ??
-      data.user?.credits_remaining ??
-      data.credits_remaining ??
-      0;
-    this.plan = data.user?.plan ?? data.plan ?? "free";
-    this.dataRetentionMode =
-      data.key?.data_retention_mode ??
-      data.user?.data_retention_mode ??
-      data.data_retention_mode ??
-      "standard_30d";
-    this.rateLimitRpm = data.key?.rate_limit_rpm;
+    this.keyId = data.key_id;
+    this.keyPrefix = data.key_prefix;
+    this.creditsRemaining = data.credits_remaining ?? 0;
+    this.creditsUsed = data.credits_used ?? 0;
+    this.plan = data.plan ?? "free";
+    this.dataRetentionMode = data.data_retention_mode ?? "standard_30d_anonymized";
+    this.rateLimitPerMin = data.rate_limit_per_min;
   }
 
   get zeroRetentionEnabled(): boolean {
@@ -407,9 +405,9 @@ export class ModSignalClient {
     return data;
   }
 
-  /** Inspect remaining credits, active plan, rate limits, and `zeroRetentionEnabled` status. */
+  /** Inspect remaining credits, active plan, rate limits, and `zeroRetentionEnabled` status (`GET /v1/me`). */
   async me(): Promise<AccountInfo> {
-    const { data } = await this.request<AccountMeData>("GET", "/v1/account/me", {
+    const { data } = await this.request<AccountMeData>("GET", "/v1/me", {
       requireAuth: true,
     });
     return new AccountInfo(data);

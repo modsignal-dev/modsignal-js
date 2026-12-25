@@ -179,18 +179,19 @@ test("scoreImage encodes local files and Uint8Array buffers as data URIs", async
   }
 });
 
-test("me() detects zero_content_retention and warmup/health work", async () => {
+test("me() calls /v1/me, detects zero_content_retention, and warmup/health work", async () => {
   const { server, baseUrl } = await startMockServer((req, body, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
-    if (req.url === "/v1/account/me") {
+    if (req.url === "/v1/me") {
       res.end(
         JSON.stringify({
-          key: {
-            credits_remaining: 20000,
-            rate_limit_rpm: 120,
-            data_retention_mode: "zero_content_retention",
-          },
-          user: { plan: "starter" },
+          key_id: "key_test",
+          key_prefix: "ms_live_test...",
+          plan: "starter",
+          credits_remaining: 20000,
+          credits_used: 42,
+          rate_limit_per_min: 120,
+          data_retention_mode: "zero_content_retention",
         })
       );
     } else if (req.url === "/v1/warmup") {
@@ -205,6 +206,8 @@ test("me() detects zero_content_retention and warmup/health work", async () => {
     const acct = await client.me();
     assert.equal(acct.zeroRetentionEnabled, true);
     assert.equal(acct.creditsRemaining, 20000);
+    assert.equal(acct.creditsUsed, 42);
+    assert.equal(acct.rateLimitPerMin, 120);
     assert.equal(acct.plan, "starter");
 
     const warm = await client.warmup("safety-fast");

@@ -11,8 +11,10 @@ Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](http
 ## Install
 
 ```bash
-npm install modsignal
+npm install github:modsignal-dev/modsignal-js
 ```
+
+*(Also published as `modsignal` on npm when available.)*
 
 Get a free API key with **500 sandbox credits** at [modsignal.dev/dashboard](https://modsignal.dev/dashboard/).
 

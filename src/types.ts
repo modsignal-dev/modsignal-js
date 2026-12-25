@@ -183,23 +183,16 @@ export interface WarmupResponse {
 }
 
 export interface AccountMeData {
-  user?: {
-    id: string;
-    email?: string | null;
-    plan?: string;
-    credits_remaining?: number;
-    data_retention_mode?: string;
-  };
-  key?: {
-    id?: string;
-    prefix?: string;
-    credits_remaining?: number;
-    rate_limit_rpm?: number;
-    data_retention_mode?: string;
-  };
-  credits_remaining?: number;
+  key_id?: string;
+  key_prefix?: string;
+  user_id?: string | null;
   plan?: string;
+  credits_remaining?: number;
+  credits_used?: number;
+  rate_limit_per_min?: number;
   data_retention_mode?: string;
+  created_at?: string;
+  last_used_at?: string | null;
   [key: string]: unknown;
 }
 

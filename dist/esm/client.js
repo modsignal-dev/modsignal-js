@@ -1,0 +1,353 @@
+import { AuthenticationError, InsufficientCreditsError, ModSignalError, RateLimitError, ValidationError, } from "./errors.js";
+const DEFAULT_BASE_URL = "https://api.modsignal.dev";
+const DEFAULT_TIMEOUT_MS = 60_000;
+const SDK_USER_AGENT = "modsignal-js/0.1.0";
+function guessMimeType(bytes, fallbackPath) {
+    if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+        return "image/png";
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        return "image/jpeg";
+    }
+    if (bytes.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+        return "image/gif";
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] === 0x52 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46 &&
+        bytes[3] === 0x46 &&
+        bytes[8] === 0x57 &&
+        bytes[9] === 0x45 &&
+        bytes[10] === 0x42 &&
+        bytes[11] === 0x50) {
+        return "image/webp";
+    }
+    if (fallbackPath) {
+        const lower = fallbackPath.toLowerCase();
+        if (lower.endsWith(".png"))
+            return "image/png";
+        if (lower.endsWith(".webp"))
+            return "image/webp";
+        if (lower.endsWith(".gif"))
+            return "image/gif";
+    }
+    return "image/jpeg";
+}
+function uint8ToBase64(bytes) {
+    // Prefer Node Buffer when available; fall back to standard btoa for Edge/Worker runtimes
+    const maybeBuffer = globalThis.Buffer;
+    if (maybeBuffer) {
+        return maybeBuffer.from(bytes).toString("base64");
+    }
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+}
+function getNodeProcess() {
+    return globalThis.process;
+}
+async function tryReadLocalFile(filePath) {
+    if (!getNodeProcess()?.versions?.node)
+        return null;
+    const fsModuleId = "node:fs";
+    const fs = (await import(/* @vite-ignore */ fsModuleId));
+    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const raw = fs.readFileSync(filePath);
+        return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+    }
+    return null;
+}
+async function normalizeImageInput(input) {
+    if (typeof input === "string") {
+        const trimmed = input.trim();
+        if (trimmed.startsWith("http://") ||
+            trimmed.startsWith("https://") ||
+            trimmed.startsWith("data:")) {
+            return trimmed;
+        }
+        const localBytes = await tryReadLocalFile(trimmed);
+        if (localBytes) {
+            const mime = guessMimeType(localBytes, trimmed);
+            return `data:${mime};base64,${uint8ToBase64(localBytes)}`;
+        }
+        // Otherwise pass through as raw base64 string
+        return trimmed;
+    }
+    const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input;
+    const mime = guessMimeType(bytes);
+    return `data:${mime};base64,${uint8ToBase64(bytes)}`;
+}
+export class ScoreResult {
+    request_id;
+    model;
+    task;
+    schema;
+    probs;
+    decision;
+    latency_ms;
+    total_ms;
+    num_frames;
+    credits_charged;
+    credits_remaining;
+    constructor(data) {
+        this.request_id = data.request_id;
+        this.model = data.model;
+        this.task = data.task;
+        this.schema = data.schema;
+        this.probs = data.probs ?? {};
+        this.decision = data.decision;
+        this.latency_ms = data.latency_ms;
+        this.total_ms = data.total_ms;
+        this.num_frames = data.num_frames;
+        this.credits_charged = data.credits_charged;
+        this.credits_remaining = data.credits_remaining;
+    }
+    get action() {
+        return this.decision?.action ?? "allow";
+    }
+    get reasonCode() {
+        return this.decision?.reason_code ?? "ok";
+    }
+    get isBlocked() {
+        return this.action === "block";
+    }
+    get needsReview() {
+        return this.action === "review";
+    }
+    get isAllowed() {
+        return this.action === "allow";
+    }
+    get flags() {
+        return this.decision?.flags;
+    }
+    get guardrailsApplied() {
+        return this.decision?.guardrails_applied ?? [];
+    }
+    /** Return the top `n` highest-scoring signals sorted descending. */
+    topSignals(n = 5) {
+        return Object.entries(this.probs)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, n)
+            .map(([key, score]) => ({ key, score }));
+    }
+    /** Retrieve a single signal score, defaulting to 0 if absent. */
+    signal(key) {
+        return this.probs[key] ?? 0;
+    }
+}
+export class AccountInfo {
+    raw;
+    keyId;
+    keyPrefix;
+    creditsRemaining;
+    creditsUsed;
+    plan;
+    dataRetentionMode;
+    rateLimitPerMin;
+    constructor(data) {
+        this.raw = data;
+        this.keyId = data.key_id;
+        this.keyPrefix = data.key_prefix;
+        this.creditsRemaining = data.credits_remaining ?? 0;
+        this.creditsUsed = data.credits_used ?? 0;
+        this.plan = data.plan ?? "free";
+        this.dataRetentionMode = data.data_retention_mode ?? "standard_30d_anonymized";
+        this.rateLimitPerMin = data.rate_limit_per_min;
+    }
+    get zeroRetentionEnabled() {
+        return this.dataRetentionMode === "zero_content_retention";
+    }
+}
+export class ModSignalClient {
+    apiKey;
+    baseUrl;
+    timeoutMs;
+    userAgent;
+    fetchImpl;
+    constructor(options = {}) {
+        const env = getNodeProcess()?.env;
+        const envKey = env?.MODSIGNAL_API_KEY;
+        const envBase = env?.MODSIGNAL_BASE_URL;
+        this.apiKey = (options.apiKey ?? envKey ?? "").trim();
+        this.baseUrl = (options.baseUrl ?? envBase ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+        this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+        this.userAgent = options.userAgent ?? SDK_USER_AGENT;
+        this.fetchImpl = options.fetch ?? globalThis.fetch;
+        if (typeof this.fetchImpl !== "function") {
+            throw new ModSignalError("Global fetch is unavailable; pass a custom `fetch` implementation.");
+        }
+    }
+    async request(method, path, options = {}) {
+        const requireAuth = options.requireAuth ?? true;
+        if (requireAuth && !this.apiKey) {
+            throw new AuthenticationError("Missing ModSignal API key. Pass `{ apiKey }` or set MODSIGNAL_API_KEY.");
+        }
+        const headers = {
+            Accept: "application/json",
+            "User-Agent": this.userAgent,
+        };
+        if (this.apiKey) {
+            headers.Authorization = `Bearer ${this.apiKey}`;
+        }
+        if (options.body !== undefined) {
+            headers["Content-Type"] = "application/json";
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        try {
+            const resp = await this.fetchImpl(`${this.baseUrl}${path}`, {
+                method,
+                headers,
+                body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+                signal: controller.signal,
+            });
+            const requestId = resp.headers.get("x-modsignal-request-id") ?? undefined;
+            const text = await resp.text();
+            let parsed = {};
+            if (text) {
+                try {
+                    parsed = JSON.parse(text);
+                }
+                catch {
+                    parsed = { detail: text };
+                }
+            }
+            if (!resp.ok) {
+                const detail = typeof parsed === "object" && parsed !== null && "detail" in parsed
+                    ? String(parsed.detail)
+                    : `HTTP ${resp.status}`;
+                const errOpts = { statusCode: resp.status, requestId, body: parsed };
+                if (resp.status === 401 || resp.status === 403) {
+                    throw new AuthenticationError(detail, errOpts);
+                }
+                if (resp.status === 402) {
+                    throw new InsufficientCreditsError(detail, errOpts);
+                }
+                if (resp.status === 429) {
+                    throw new RateLimitError(detail, errOpts);
+                }
+                if (resp.status === 400 || resp.status === 422) {
+                    throw new ValidationError(detail, errOpts);
+                }
+                throw new ModSignalError(detail, errOpts);
+            }
+            return { data: parsed, headers: resp.headers };
+        }
+        catch (err) {
+            if (err instanceof ModSignalError)
+                throw err;
+            if (err instanceof Error && err.name === "AbortError") {
+                throw new ModSignalError(`Request timed out after ${this.timeoutMs}ms`);
+            }
+            throw new ModSignalError(err instanceof Error ? err.message : String(err));
+        }
+        finally {
+            clearTimeout(timer);
+        }
+    }
+    /** Low-level `POST /v1/score` call. */
+    async score(payload) {
+        const { data, headers } = await this.request("POST", "/v1/score", {
+            body: payload,
+            requireAuth: true,
+        });
+        const charged = headers.get("x-modsignal-credits-charged");
+        const remaining = headers.get("x-modsignal-credits-remaining");
+        return new ScoreResult({
+            ...data,
+            credits_charged: charged !== null ? Number(charged) : data.credits_charged,
+            credits_remaining: remaining !== null ? Number(remaining) : data.credits_remaining,
+        });
+    }
+    /**
+     * Cross-modal pre-generation safety check (`safety-pro`, `task: "precheck"`, 50 signals).
+     * Evaluates a prompt jointly with up to 6 reference images and/or a reference MP4 URL before GPU runs.
+     */
+    async precheck(options) {
+        const normalizedImages = options.images
+            ? await Promise.all(options.images.map(normalizeImageInput))
+            : undefined;
+        const payload = {
+            model: "safety-pro",
+            task: "precheck",
+            media: options.media ?? "image",
+            policy: options.policy ?? "balanced_sfw",
+        };
+        if (options.prompt !== undefined)
+            payload.prompt = options.prompt;
+        if (normalizedImages && normalizedImages.length > 0)
+            payload.images = normalizedImages;
+        if (options.refVideoUrl !== undefined)
+            payload.ref_video_url = options.refVideoUrl;
+        if (options.blockRealisticNcii !== undefined) {
+            payload.block_realistic_ncii = options.blockRealisticNcii;
+        }
+        if (options.overrides !== undefined)
+            payload.overrides = options.overrides;
+        return this.score(payload);
+    }
+    /**
+     * Screen a finished image across 47 calibrated visual signals (`schema: "v4"`).
+     * Defaults to `safety-fast` (~35-65ms warm, 1 credit); pass `{ model: "safety-pro" }` for grey-zone review.
+     */
+    async scoreImage(image, options = {}) {
+        const normalized = await normalizeImageInput(image);
+        const payload = {
+            model: options.model ?? "safety-fast",
+            task: "image",
+            images: [normalized],
+            policy: options.policy ?? "balanced_sfw",
+        };
+        if (options.overrides !== undefined)
+            payload.overrides = options.overrides;
+        return this.score(payload);
+    }
+    /**
+     * Screen a finished MP4 video (auto-sampled 6 frames at 2fps) or custom sampled frame images across 47 signals.
+     */
+    async scoreVideo(options) {
+        const payload = {
+            model: options.model ?? "safety-fast",
+            task: "video",
+            policy: options.policy ?? "balanced_sfw",
+        };
+        if (options.videoUrl !== undefined) {
+            payload.video_url = options.videoUrl;
+        }
+        else if (options.frames && options.frames.length > 0) {
+            payload.images = await Promise.all(options.frames.map(normalizeImageInput));
+        }
+        else {
+            throw new ValidationError("Provide either `videoUrl` or non-empty `frames` to scoreVideo().");
+        }
+        if (options.overrides !== undefined)
+            payload.overrides = options.overrides;
+        return this.score(payload);
+    }
+    /** Pre-warm GPU containers (`0` credits charged). */
+    async warmup(model = "all") {
+        const { data } = await this.request("POST", "/v1/warmup", {
+            body: { model },
+            requireAuth: true,
+        });
+        return data;
+    }
+    /** Inspect remaining credits, active plan, rate limits, and `zeroRetentionEnabled` status (`GET /v1/me`). */
+    async me() {
+        const { data } = await this.request("GET", "/v1/me", {
+            requireAuth: true,
+        });
+        return new AccountInfo(data);
+    }
+    /** Public gateway health check (no API key required). */
+    async health() {
+        const { data } = await this.request("GET", "/health", {
+            requireAuth: false,
+        });
+        return data;
+    }
+}
