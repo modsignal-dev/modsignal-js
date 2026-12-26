@@ -249,3 +249,29 @@ test("HTTP error codes map to typed ModSignal errors", async () => {
     server.close();
   }
 });
+
+test("security: rejects non-image and oversized local files before sending any request", async () => {
+  let fetchCalled = false;
+  const client = new ModSignalClient({
+    apiKey: "ms_live_test",
+    fetch: async () => {
+      fetchCalled = true;
+      throw new Error("fetch should not be called");
+    },
+  });
+
+  const tmpSecret = path.join(os.tmpdir(), `modsignal-js-secret-${Date.now()}.txt`);
+  const tmpOversized = path.join(os.tmpdir(), `modsignal-js-big-${Date.now()}.png`);
+  fs.writeFileSync(tmpSecret, "PRIVATE_KEY=do_not_upload\n");
+  fs.writeFileSync(tmpOversized, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  fs.truncateSync(tmpOversized, 16 * 1024 * 1024);
+
+  try {
+    await assert.rejects(() => client.scoreImage(tmpSecret), ValidationError);
+    await assert.rejects(() => client.scoreImage(tmpOversized), ValidationError);
+    assert.equal(fetchCalled, false);
+  } finally {
+    fs.rmSync(tmpSecret, { force: true });
+    fs.rmSync(tmpOversized, { force: true });
+  }
+});

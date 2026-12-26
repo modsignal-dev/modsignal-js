@@ -26,15 +26,34 @@ import type {
 const DEFAULT_BASE_URL = "https://api.modsignal.dev";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const SDK_USER_AGENT = "modsignal-js/0.1.0";
+const MAX_LOCAL_IMAGE_BYTES = 15 * 1024 * 1024;
 
-function guessMimeType(bytes: Uint8Array, fallbackPath?: string): string {
-  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+function detectImageMime(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
     return "image/png";
   }
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return "image/jpeg";
   }
-  if (bytes.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
     return "image/gif";
   }
   if (
@@ -50,6 +69,12 @@ function guessMimeType(bytes: Uint8Array, fallbackPath?: string): string {
   ) {
     return "image/webp";
   }
+  return null;
+}
+
+function guessMimeType(bytes: Uint8Array, fallbackPath?: string): string {
+  const detected = detectImageMime(bytes);
+  if (detected) return detected;
   if (fallbackPath) {
     const lower = fallbackPath.toLowerCase();
     if (lower.endsWith(".png")) return "image/png";
@@ -80,7 +105,10 @@ type NodeProcessLike = {
 
 type NodeFsLike = {
   existsSync(p: string): boolean;
-  statSync(p: string): { isFile(): boolean };
+  statSync(p: string): { isFile(): boolean; size: number };
+  openSync(p: string, flags: string): number;
+  readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null): number;
+  closeSync(fd: number): void;
   readFileSync(p: string): Uint8Array;
 };
 
@@ -88,15 +116,42 @@ function getNodeProcess(): NodeProcessLike | undefined {
   return (globalThis as { process?: NodeProcessLike }).process;
 }
 
-async function tryReadLocalFile(filePath: string): Promise<Uint8Array | null> {
+async function tryReadLocalFile(filePath: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
   if (!getNodeProcess()?.versions?.node) return null;
   const fsModuleId = "node:fs";
   const fs = (await import(/* @vite-ignore */ fsModuleId)) as NodeFsLike;
-  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-    const raw = fs.readFileSync(filePath);
-    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (!fs.existsSync(filePath)) return null;
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) return null;
+
+  if (stat.size === 0) {
+    throw new ValidationError("Local image file is empty.");
   }
-  return null;
+  if (stat.size > MAX_LOCAL_IMAGE_BYTES) {
+    throw new ValidationError("Local image file exceeds the 15 MB limit.");
+  }
+
+  const header = new Uint8Array(12);
+  let bytesRead = 0;
+  const fd = fs.openSync(filePath, "r");
+  try {
+    bytesRead = fs.readSync(fd, header, 0, header.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const mime = detectImageMime(header.subarray(0, bytesRead));
+  if (!mime) {
+    throw new ValidationError(
+      "Unsupported local file: only JPEG, PNG, WebP, and GIF images are allowed."
+    );
+  }
+
+  const raw = fs.readFileSync(filePath);
+  return {
+    bytes: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+    mime,
+  };
 }
 
 async function normalizeImageInput(input: ImageInput): Promise<string> {
@@ -109,10 +164,9 @@ async function normalizeImageInput(input: ImageInput): Promise<string> {
     ) {
       return trimmed;
     }
-    const localBytes = await tryReadLocalFile(trimmed);
-    if (localBytes) {
-      const mime = guessMimeType(localBytes, trimmed);
-      return `data:${mime};base64,${uint8ToBase64(localBytes)}`;
+    const localFile = await tryReadLocalFile(trimmed);
+    if (localFile) {
+      return `data:${localFile.mime};base64,${uint8ToBase64(localFile.bytes)}`;
     }
     // Otherwise pass through as raw base64 string
     return trimmed;
