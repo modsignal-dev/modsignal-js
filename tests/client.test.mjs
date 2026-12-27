@@ -12,6 +12,7 @@ import {
   CONFIGURABLE_EXPOSURE_SIGNALS,
   InsufficientCreditsError,
   ModSignalClient,
+  ModSignalError,
   RateLimitError,
   ValidationError,
 } from "../dist/esm/index.js";
@@ -269,9 +270,80 @@ test("security: rejects non-image and oversized local files before sending any r
   try {
     await assert.rejects(() => client.scoreImage(tmpSecret), ValidationError);
     await assert.rejects(() => client.scoreImage(tmpOversized), ValidationError);
+    await assert.rejects(() => client.scoreImage("./missing_file_12345.png"), ValidationError);
+    await assert.rejects(() => client.scoreImage("   "), ValidationError);
+    await assert.rejects(() => client.precheck({}), ValidationError);
+    await assert.rejects(
+      () => client.precheck({ images: new Array(7).fill("https://example.com/a.jpg") }),
+      ValidationError
+    );
     assert.equal(fetchCalled, false);
   } finally {
     fs.rmSync(tmpSecret, { force: true });
     fs.rmSync(tmpOversized, { force: true });
+  }
+});
+
+test("reliability: retries transient 503 once and fails closed on malformed HTTP 200", async () => {
+  let attempts = 0;
+  const { server, baseUrl } = await startMockServer((req, body, res) => {
+    attempts += 1;
+    if (body?.prompt === "retry_me" && attempts === 1) {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ detail: "cold start" }));
+      return;
+    }
+    if (body?.prompt === "bad_html") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end("<html>proxy error</html>");
+      return;
+    }
+    if (body?.prompt === "empty_probs") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ request_id: "req_bad", model: "safety-pro", task: "precheck" }));
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        request_id: "req_retry_ok",
+        model: "safety-pro",
+        task: "precheck",
+        schema: "v5",
+        probs: { adult_explicit: 0.01 },
+        decision: {
+          policy: "balanced_sfw",
+          policy_version: "v2",
+          action: "allow",
+          reason_code: "ok",
+          triggered_signals: [],
+          guardrails_applied: [],
+          flags: {},
+        },
+        latency_ms: 40,
+        total_ms: 60,
+      })
+    );
+  });
+
+  try {
+    const client = new ModSignalClient({
+      apiKey: "ms_live_test",
+      baseUrl,
+      maxRetries: 1,
+      retryBackoffMs: 0,
+    });
+    const ok = await client.precheck({ prompt: "retry_me", targetModel: "flux-dev" });
+    assert.equal(ok.isAllowed, true);
+    assert.equal(attempts, 2);
+
+    await assert.rejects(() => client.precheck({ prompt: "bad_html" }), ModSignalError);
+    await assert.rejects(() => client.precheck({ prompt: "empty_probs" }), ModSignalError);
+
+    // Raw JPEG base64 (/9j/...) still passes through cleanly
+    const rawB64 = await client.scoreImage("/9j/4AAQSkZJRgABAQAAAQABAAD");
+    assert.equal(rawB64.isAllowed, true);
+  } finally {
+    server.close();
   }
 });

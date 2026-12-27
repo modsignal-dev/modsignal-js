@@ -43,6 +43,8 @@ export declare class ModSignalClient {
     private readonly apiKey;
     private readonly baseUrl;
     private readonly timeoutMs;
+    private readonly maxRetries;
+    private readonly retryBackoffMs;
     private readonly userAgent;
     private readonly fetchImpl;
     constructor(options?: ModSignalClientOptions);

@@ -1,6 +1,6 @@
 {
   "name": "modsignal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official zero-dependency TypeScript/JavaScript SDK for ModSignal — 50-signal cross-modal pre-generation & visual content safety API.",
   "keywords": [
     "modsignal",

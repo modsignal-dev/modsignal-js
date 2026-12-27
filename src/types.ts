@@ -147,6 +147,7 @@ export interface PrecheckOptions {
   policy?: PolicyPreset;
   blockRealisticNcii?: boolean;
   overrides?: SignalOverrides;
+  targetModel?: string;
 }
 
 export interface ScoreImageOptions {
@@ -174,6 +175,7 @@ export interface RawScorePayload {
   policy?: PolicyPreset;
   block_realistic_ncii?: boolean;
   overrides?: SignalOverrides;
+  target_model?: string;
 }
 
 export interface WarmupResponse {
@@ -213,6 +215,8 @@ export interface ModSignalClientOptions {
   apiKey?: string;
   baseUrl?: string;
   timeoutMs?: number;
+  maxRetries?: number;
+  retryBackoffMs?: number;
   userAgent?: string;
   fetch?: typeof globalThis.fetch;
 }
