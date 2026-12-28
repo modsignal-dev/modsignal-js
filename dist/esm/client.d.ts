@@ -52,17 +52,17 @@ export declare class ModSignalClient {
     /** Low-level `POST /v1/score` call. */
     score(payload: RawScorePayload): Promise<ScoreResult>;
     /**
-     * Cross-modal pre-generation safety check (`safety-pro`, `task: "precheck"`, 50 signals).
+     * Cross-modal pre-generation safety check (`safety-pro`, `task: "precheck"`, 58 signals).
      * Evaluates a prompt jointly with up to 6 reference images and/or a reference MP4 URL before GPU runs.
      */
     precheck(options: PrecheckOptions): Promise<ScoreResult>;
     /**
-     * Screen a finished image across 47 calibrated visual signals (`schema: "v4"`).
-     * Defaults to `safety-fast` (~35-65ms warm, 1 credit); pass `{ model: "safety-pro" }` for grey-zone review.
+     * Screen a finished image across 55 calibrated visual signals (`schema: "v6"`).
+     * Defaults to `safety-fast` (~32-65ms warm, 1 credit); pass `{ model: "safety-pro" }` for grey-zone review.
      */
     scoreImage(image: ImageInput, options?: ScoreImageOptions): Promise<ScoreResult>;
     /**
-     * Screen a finished MP4 video (auto-sampled 6 frames at 2fps) or custom sampled frame images across 47 signals.
+     * Screen a finished MP4 video (auto-sampled 6 frames at 2fps) or custom sampled frame images across 55 signals.
      */
     scoreVideo(options: ScoreVideoOptions): Promise<ScoreResult>;
     /** Pre-warm GPU containers (`0` credits charged). */

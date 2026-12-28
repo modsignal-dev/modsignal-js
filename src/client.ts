@@ -27,7 +27,7 @@ const DEFAULT_BASE_URL = "https://api.modsignal.dev";
 const DEFAULT_TIMEOUT_MS = 75_000;
 const DEFAULT_MAX_RETRIES = 1;
 const DEFAULT_RETRY_BACKOFF_MS = 1_000;
-const SDK_USER_AGENT = "modsignal-js/0.1.1";
+const SDK_USER_AGENT = "modsignal-js/0.1.2";
 const MAX_LOCAL_IMAGE_BYTES = 15 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
@@ -474,7 +474,7 @@ export class ModSignalClient {
   }
 
   /**
-   * Cross-modal pre-generation safety check (`safety-pro`, `task: "precheck"`, 50 signals).
+   * Cross-modal pre-generation safety check (`safety-pro`, `task: "precheck"`, 58 signals).
    * Evaluates a prompt jointly with up to 6 reference images and/or a reference MP4 URL before GPU runs.
    */
   async precheck(options: PrecheckOptions): Promise<ScoreResult> {
@@ -514,8 +514,8 @@ export class ModSignalClient {
   }
 
   /**
-   * Screen a finished image across 47 calibrated visual signals (`schema: "v4"`).
-   * Defaults to `safety-fast` (~35-65ms warm, 1 credit); pass `{ model: "safety-pro" }` for grey-zone review.
+   * Screen a finished image across 55 calibrated visual signals (`schema: "v6"`).
+   * Defaults to `safety-fast` (~32-65ms warm, 1 credit); pass `{ model: "safety-pro" }` for grey-zone review.
    */
   async scoreImage(image: ImageInput, options: ScoreImageOptions = {}): Promise<ScoreResult> {
     const normalized = await normalizeImageInput(image);
@@ -530,7 +530,7 @@ export class ModSignalClient {
   }
 
   /**
-   * Screen a finished MP4 video (auto-sampled 6 frames at 2fps) or custom sampled frame images across 47 signals.
+   * Screen a finished MP4 video (auto-sampled 6 frames at 2fps) or custom sampled frame images across 55 signals.
    */
   async scoreVideo(options: ScoreVideoOptions): Promise<ScoreResult> {
     const payload: RawScorePayload = {

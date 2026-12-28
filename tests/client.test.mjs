@@ -8,8 +8,10 @@ import { createRequire } from "node:module";
 
 import {
   ALL_SIGNALS_50,
+  ALL_SIGNALS_58,
   AuthenticationError,
   CONFIGURABLE_EXPOSURE_SIGNALS,
+  EXTENDED_VISUAL_FACETS,
   InsufficientCreditsError,
   ModSignalClient,
   ModSignalError,
@@ -33,18 +35,26 @@ function startMockServer(handler) {
   });
 }
 
-test("ALL_SIGNALS_50 has 50 unique signals including 4 configurable switches", () => {
+test("ALL_SIGNALS_58 has 58 unique signals including 4 switches & 8 extended facets (and ALL_SIGNALS_50 stays backward-compatible)", () => {
+  assert.equal(ALL_SIGNALS_58.length, 58);
+  assert.equal(new Set(ALL_SIGNALS_58).size, 58);
   assert.equal(ALL_SIGNALS_50.length, 50);
   assert.equal(new Set(ALL_SIGNALS_50).size, 50);
+  assert.equal(EXTENDED_VISUAL_FACETS.length, 8);
   for (const key of CONFIGURABLE_EXPOSURE_SIGNALS) {
     assert.ok(ALL_SIGNALS_50.includes(key));
+    assert.ok(ALL_SIGNALS_58.includes(key));
+  }
+  for (const key of EXTENDED_VISUAL_FACETS) {
+    assert.ok(ALL_SIGNALS_58.includes(key));
   }
 });
 
-test("CJS build exports ModSignalClient and ALL_SIGNALS_50 cleanly", () => {
+test("CJS build exports ModSignalClient, ALL_SIGNALS_58, and ALL_SIGNALS_50 cleanly", () => {
   const require = createRequire(import.meta.url);
   const cjs = require("../dist/cjs/index.cjs");
   assert.equal(typeof cjs.ModSignalClient, "function");
+  assert.equal(cjs.ALL_SIGNALS_58.length, 58);
   assert.equal(cjs.ALL_SIGNALS_50.length, 50);
 });
 

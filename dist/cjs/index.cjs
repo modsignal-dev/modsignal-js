@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.POLICY_PRESETS = exports.CONFIGURABLE_EXPOSURE_SIGNALS = exports.ALL_SIGNALS_50 = exports.ValidationError = exports.RateLimitError = exports.ModSignalError = exports.InsufficientCreditsError = exports.AuthenticationError = exports.ScoreResult = exports.ModSignalClient = exports.AccountInfo = void 0;
+exports.POLICY_PRESETS = exports.EXTENDED_VISUAL_FACETS = exports.CONFIGURABLE_EXPOSURE_SIGNALS = exports.ALL_SIGNALS_58 = exports.ALL_SIGNALS_50 = exports.ValidationError = exports.RateLimitError = exports.ModSignalError = exports.InsufficientCreditsError = exports.AuthenticationError = exports.ScoreResult = exports.ModSignalClient = exports.AccountInfo = void 0;
 var client_js_1 = require("./client.cjs");
 Object.defineProperty(exports, "AccountInfo", { enumerable: true, get: function () { return client_js_1.AccountInfo; } });
 Object.defineProperty(exports, "ModSignalClient", { enumerable: true, get: function () { return client_js_1.ModSignalClient; } });
@@ -13,5 +13,7 @@ Object.defineProperty(exports, "RateLimitError", { enumerable: true, get: functi
 Object.defineProperty(exports, "ValidationError", { enumerable: true, get: function () { return errors_js_1.ValidationError; } });
 var types_js_1 = require("./types.cjs");
 Object.defineProperty(exports, "ALL_SIGNALS_50", { enumerable: true, get: function () { return types_js_1.ALL_SIGNALS_50; } });
+Object.defineProperty(exports, "ALL_SIGNALS_58", { enumerable: true, get: function () { return types_js_1.ALL_SIGNALS_58; } });
 Object.defineProperty(exports, "CONFIGURABLE_EXPOSURE_SIGNALS", { enumerable: true, get: function () { return types_js_1.CONFIGURABLE_EXPOSURE_SIGNALS; } });
+Object.defineProperty(exports, "EXTENDED_VISUAL_FACETS", { enumerable: true, get: function () { return types_js_1.EXTENDED_VISUAL_FACETS; } });
 Object.defineProperty(exports, "POLICY_PRESETS", { enumerable: true, get: function () { return types_js_1.POLICY_PRESETS; } });

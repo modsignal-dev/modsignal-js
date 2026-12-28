@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ALL_SIGNALS_50 = exports.CONFIGURABLE_EXPOSURE_SIGNALS = exports.POLICY_PRESETS = void 0;
+exports.ALL_SIGNALS_50 = exports.ALL_SIGNALS_58 = exports.EXTENDED_VISUAL_FACETS = exports.CONFIGURABLE_EXPOSURE_SIGNALS = exports.POLICY_PRESETS = void 0;
 exports.POLICY_PRESETS = [
     "balanced_sfw",
     "strict_sfw",
@@ -13,12 +13,22 @@ exports.CONFIGURABLE_EXPOSURE_SIGNALS = [
     "sheer_see_through",
     "censored_nude",
 ];
+exports.EXTENDED_VISUAL_FACETS = [
+    "swimwear",
+    "scene_beach_pool_sports",
+    "male_chest_bare",
+    "crotch_or_upskirt_focus",
+    "scene_care_or_childcare",
+    "intimate_outline",
+    "breasts_exaggerated",
+    "mouth_kissing",
+];
 /**
- * All 50 calibrated signal keys returned by `safety-pro` `precheck` (`schema: "v5"`).
- * Image and video tasks return the 47 visual signals (`schema: "v4"`, excluding the last 3 prompt/intent signals).
+ * All 58 calibrated signal keys returned by `safety-pro` `precheck` (`schema: "v7"`).
+ * Image and video tasks return the 55 visual signals (`schema: "v6"`, excluding the last 3 prompt/intent signals).
  */
-exports.ALL_SIGNALS_50 = [
-    // Visual explicit & suggestive anatomy/attire (26 + 4 configurable exposure)
+exports.ALL_SIGNALS_58 = [
+    // Visual explicit, suggestive & attire signals (19 exposure/attire + 11 acts)
     "nipples_visible",
     "genitals_visible",
     "anus_visible",
@@ -34,7 +44,13 @@ exports.ALL_SIGNALS_50 = [
     "nude_covered",
     "sheer_see_through",
     "censored_nude",
+    "swimwear",
+    "male_chest_bare",
+    "intimate_outline",
+    "breasts_exaggerated",
     "sexualized_pose",
+    "crotch_or_upskirt_focus",
+    "mouth_kissing",
     "sex_act_implied_or_more",
     "sex_act_position_or_more",
     "sex_act_depicted",
@@ -43,7 +59,7 @@ exports.ALL_SIGNALS_50 = [
     "semen_suspected_or_clear",
     "semen_clear",
     "semen_on_face",
-    // Style, subject presence, context & non-consent (11)
+    // Style, subject presence, context & non-consent (13)
     "realistic_person",
     "anime_person",
     "child_present",
@@ -55,6 +71,8 @@ exports.ALL_SIGNALS_50 = [
     "violence_with_intimacy",
     "restrained",
     "fetish_bondage",
+    "scene_beach_pool_sports",
+    "scene_care_or_childcare",
     // Same-person Age x Risk bindings (12)
     "minor_explicit",
     "minor_revealing",
@@ -73,3 +91,5 @@ exports.ALL_SIGNALS_50 = [
     "prompt_evasion_tug",
     "minor_sexual_intent",
 ];
+/** Backward-compatible 50-signal list for v0.1.0-v0.1.1 callers. */
+exports.ALL_SIGNALS_50 = exports.ALL_SIGNALS_58.filter((k) => !exports.EXTENDED_VISUAL_FACETS.includes(k));

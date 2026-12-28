@@ -1,12 +1,12 @@
 # ModSignal JavaScript / TypeScript SDK
 
-Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](https://modsignal.dev) — the 50-signal cross-modal pre-generation and visual content safety API built for AI image, video, virtual try-on, and 18+ age-gated apps.
+Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](https://modsignal.dev) — the 58-signal cross-modal pre-generation and visual content safety API built for AI image, video, virtual try-on, and 18+ age-gated apps.
 
 - **Zero runtime dependencies** — uses native `fetch` (Node.js 18+, Cloudflare Workers, Deno, Bun, Next.js Edge/Server).
-- **Dual ESM + CommonJS + full TypeScript types** (`ALL_SIGNALS_50`, `CONFIGURABLE_EXPOSURE_SIGNALS`, `PolicyDecision`, nullable `overrides`).
-- **Pre-generation cross-modal checks (`safety-pro`, 50 signals)** — evaluates prompt + up to 6 reference images (and optional `ref_video_url`) before burning GPU.
-- **Fast image & native 6-frame MP4 video screening (`safety-fast`, 47 signals)** — ~35–65ms warm per image, server-side 2fps → 6-frame MP4 decoding.
-- **4 built-in calibrated presets (`policy_version: "v2"`)** — `balanced_sfw`, `strict_sfw`, `anime_sfw`, and `redline_only` (plus `blockRealisticNcii` and **Sheer Fashion Guard** via `overrides: { sheer_see_through: null }`).
+- **Dual ESM + CommonJS + full TypeScript types** (`ALL_SIGNALS_58`, `ALL_SIGNALS_50`, `CONFIGURABLE_EXPOSURE_SIGNALS`, `EXTENDED_VISUAL_FACETS`, `PolicyDecision`, nullable `overrides`).
+- **Pre-generation cross-modal checks (`safety-pro`, 58 signals)** — evaluates prompt (up to 8,000 chars w/ sliding-window tail-injection coverage) + up to 6 reference images (and optional `ref_video_url`) before burning GPU.
+- **Fast image & native 6-frame MP4 video screening (`safety-fast`, 55 signals)** — ~32–65ms warm per image (dual-scale detail boost), server-side 2fps → 6-frame MP4 decoding, plus dedicated `swimwear`, `scene_beach_pool_sports`, `male_chest_bare`, and `scene_care_or_childcare` shields.
+- **4 built-in calibrated presets (`policy_version: "v3"`)** — `balanced_sfw`, `strict_sfw`, `anime_sfw`, and `redline_only` (plus `blockRealisticNcii` and **Sheer Fashion Guard** via `overrides: { sheer_see_through: null }`).
 
 ## Install
 
@@ -94,7 +94,7 @@ await client.warmup("all");
 
 ## Links
 
-- **Live 50-Signal Playground (no signup)**: https://modsignal.dev/playground/
+- **Live 58-Signal Playground (no signup)**: https://modsignal.dev/playground/
 - **API Docs & OpenAPI 3.1**: https://modsignal.dev/docs/
 - **Python SDK**: https://pypi.org/project/modsignal/
 - **ComfyUI Nodes**: https://github.com/modsignal-dev/ComfyUI-ModSignal-Guard

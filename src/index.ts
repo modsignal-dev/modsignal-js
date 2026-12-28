@@ -8,7 +8,9 @@ export {
 } from "./errors.js";
 export {
   ALL_SIGNALS_50,
+  ALL_SIGNALS_58,
   CONFIGURABLE_EXPOSURE_SIGNALS,
+  EXTENDED_VISUAL_FACETS,
   POLICY_PRESETS,
 } from "./types.js";
 export type {
@@ -16,6 +18,7 @@ export type {
   ConfigurableExposureSignal,
   DecisionAction,
   DecisionFlags,
+  ExtendedVisualFacet,
   HealthResponse,
   ImageInput,
   ModSignalClientOptions,
