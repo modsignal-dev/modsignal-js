@@ -11,10 +11,8 @@ Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](http
 ## Install
 
 ```bash
-npm install github:modsignal-dev/modsignal-js
+npm install modsignal
 ```
-
-*(Also published as `modsignal` on npm when available.)*
 
 Get a free API key with **500 sandbox credits** at [modsignal.dev/dashboard](https://modsignal.dev/dashboard/).
 
@@ -98,7 +96,8 @@ await client.warmup("all");
 - **API Docs & OpenAPI 3.1**: https://modsignal.dev/docs/
 - **Python SDK**: https://pypi.org/project/modsignal/
 - **ComfyUI Nodes**: https://github.com/modsignal-dev/ComfyUI-ModSignal-Guard
-- **MCP Server**: https://github.com/modsignal-dev/modsignal-mcp
+- **npm Package**: https://www.npmjs.com/package/modsignal
+- **MCP Server (npm)**: https://www.npmjs.com/package/modsignal-mcp · https://github.com/modsignal-dev/modsignal-mcp
 
 ## License
 
