@@ -107,7 +107,7 @@ export interface WarmupResponse {
         model: string;
         ready: boolean;
     }>;
-    elapsed_ms?: number;
+    elapsed_ms?: number | null;
 }
 export interface AccountMeData {
     key_id?: string;

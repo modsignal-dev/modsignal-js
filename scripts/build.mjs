@@ -22,16 +22,23 @@ if (!tscBin) {
 execFileSync(process.execPath, [tscBin, "-p", path.join(root, "tsconfig.json")], { stdio: "inherit" });
 execFileSync(process.execPath, [tscBin, "-p", path.join(root, "tsconfig.cjs.json")], { stdio: "inherit" });
 
-// Rename CJS outputs .js -> .cjs and fix internal require paths
+// Rename CJS outputs .js -> .cjs and .d.ts -> .d.cts, rewriting relative specifiers
 const cjsDir = path.join(distDir, "cjs");
 for (const file of fs.readdirSync(cjsDir)) {
-  if (!file.endsWith(".js")) continue;
   const full = path.join(cjsDir, file);
-  let code = fs.readFileSync(full, "utf8");
-  code = code.replace(/require\("(\.\/[^"]+?)\.js"\)/g, 'require("$1.cjs")');
-  code = code.replace(/require\("(\.\/[^".]+)"\)/g, 'require("$1.cjs")');
-  fs.writeFileSync(full.replace(/\.js$/, ".cjs"), code, "utf8");
-  fs.unlinkSync(full);
+  if (file.endsWith(".js")) {
+    let code = fs.readFileSync(full, "utf8");
+    code = code.replace(/require\("(\.\/[^"]+?)\.js"\)/g, 'require("$1.cjs")');
+    code = code.replace(/require\("(\.\/[^".]+)"\)/g, 'require("$1.cjs")');
+    fs.writeFileSync(full.replace(/\.js$/, ".cjs"), code, "utf8");
+    fs.unlinkSync(full);
+  } else if (file.endsWith(".d.ts")) {
+    let dts = fs.readFileSync(full, "utf8");
+    dts = dts.replace(/(from\s+["'])(\.\/[^"']+?)\.js(["'])/g, "$1$2.cjs$3");
+    dts = dts.replace(/(import\(["'])(\.\/[^"']+?)\.js(["']\))/g, "$1$2.cjs$3");
+    fs.writeFileSync(full.replace(/\.d\.ts$/, ".d.cts"), dts, "utf8");
+    fs.unlinkSync(full);
+  }
 }
 
 console.log("Built dist/esm and dist/cjs successfully.");

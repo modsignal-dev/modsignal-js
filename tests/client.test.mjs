@@ -408,9 +408,57 @@ test("browser/Workers fetch binding, file:// URI, empty buffer rejection, & non-
     assert.equal(res.credits_remaining, undefined);
 
     await assert.rejects(() => client.scoreImage(new Uint8Array(0)), ValidationError);
+    await assert.rejects(() => client.scoreImage(new Uint8Array([1, 2, 3, 4, 5, 6])), ValidationError);
+    await assert.rejects(() => client.precheck({ prompt: "hi", images: "https://example.com/a.jpg" }), ValidationError);
   } finally {
     globalThis.fetch = origFetch;
     fs.rmSync(tmpPng, { force: true });
     server.close();
   }
+});
+
+test("never retries client-side AbortError timeout, omits auth on health(), & handles missing decision.flags", async () => {
+  let calls = 0;
+  let healthAuthHeader = null;
+  const client = new ModSignalClient({
+    apiKey: "ms_live_secret",
+    baseUrl: "https://mock.invalid",
+    timeoutMs: 30,
+    maxRetries: 2,
+    retryBackoffMs: 1,
+    fetch: async (url, init) => {
+      calls += 1;
+      if (String(url).endsWith("/health")) {
+        healthAuthHeader = init?.headers?.Authorization ?? null;
+        return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+      }
+      if (String(url).endsWith("/v1/score") && calls === 2) {
+        return new Response(
+          JSON.stringify({
+            request_id: "req_no_dec",
+            model: "safety-fast",
+            task: "image",
+            schema: "v6",
+            probs: { adult_explicit: 0.01 },
+            latency_ms: 10,
+            total_ms: 20,
+          }),
+          { status: 200 }
+        );
+      }
+      const err = new Error("aborted");
+      err.name = "AbortError";
+      throw err;
+    },
+  });
+
+  await client.health();
+  assert.equal(healthAuthHeader, null, "health() must NOT transmit Authorization header");
+
+  const noDec = await client.scoreImage("HTTPS://example.com/a.jpg");
+  assert.deepEqual(noDec.flags, {});
+
+  calls = 0;
+  await assert.rejects(() => client.scoreImage("https://example.com/slow.jpg"), /timed out/i);
+  assert.equal(calls, 1, "Client-side AbortError timeout MUST NOT retry");
 });

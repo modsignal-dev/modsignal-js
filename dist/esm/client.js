@@ -107,38 +107,48 @@ async function resolveLocalFilePath(rawPath) {
 async function tryReadLocalFile(rawPath) {
     if (!getNodeProcess()?.versions?.node)
         return null;
-    const filePath = await resolveLocalFilePath(rawPath);
-    const fsModuleId = "node:fs";
-    const fs = (await import(/* @vite-ignore */ fsModuleId));
-    if (!fs.existsSync(filePath))
+    if (/[\r\n\0]/.test(rawPath))
         return null;
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile())
-        return null;
-    if (stat.size === 0) {
-        throw new ValidationError("Local image file is empty.");
-    }
-    if (stat.size > MAX_LOCAL_IMAGE_BYTES) {
-        throw new ValidationError("Local image file exceeds the 15 MB limit.");
-    }
-    const header = new Uint8Array(12);
-    let bytesRead = 0;
-    const fd = fs.openSync(filePath, "r");
     try {
-        bytesRead = fs.readSync(fd, header, 0, header.length, 0);
+        const filePath = await resolveLocalFilePath(rawPath);
+        const fsModuleId = "node:fs";
+        const fs = (await import(/* @vite-ignore */ fsModuleId));
+        if (!fs.existsSync(filePath))
+            return null;
+        const stat = fs.statSync(filePath);
+        if (!stat.isFile()) {
+            throw new ValidationError(`Expected a local image file, got non-file path: ${filePath}`);
+        }
+        if (stat.size === 0) {
+            throw new ValidationError("Local image file is empty.");
+        }
+        if (stat.size > MAX_LOCAL_IMAGE_BYTES) {
+            throw new ValidationError("Local image file exceeds the 15 MB limit.");
+        }
+        const header = new Uint8Array(12);
+        let bytesRead = 0;
+        const fd = fs.openSync(filePath, "r");
+        try {
+            bytesRead = fs.readSync(fd, header, 0, header.length, 0);
+        }
+        finally {
+            fs.closeSync(fd);
+        }
+        const mime = detectImageMime(header.subarray(0, bytesRead));
+        if (!mime) {
+            throw new ValidationError("Unsupported local file: only JPEG, PNG, WebP, and GIF images are allowed.");
+        }
+        const raw = fs.readFileSync(filePath);
+        return {
+            bytes: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+            mime,
+        };
     }
-    finally {
-        fs.closeSync(fd);
+    catch (err) {
+        if (err instanceof ValidationError)
+            throw err;
+        return null;
     }
-    const mime = detectImageMime(header.subarray(0, bytesRead));
-    if (!mime) {
-        throw new ValidationError("Unsupported local file: only JPEG, PNG, WebP, and GIF images are allowed.");
-    }
-    const raw = fs.readFileSync(filePath);
-    return {
-        bytes: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
-        mime,
-    };
 }
 async function normalizeImageInput(input) {
     if (typeof input === "string") {
@@ -146,9 +156,10 @@ async function normalizeImageInput(input) {
         if (!trimmed) {
             throw new ValidationError("Image input string cannot be empty.");
         }
-        if (trimmed.startsWith("http://") ||
-            trimmed.startsWith("https://") ||
-            trimmed.startsWith("data:")) {
+        const lower = trimmed.toLowerCase();
+        if (lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("data:")) {
             return trimmed;
         }
         if (trimmed.length <= 4096) {
@@ -170,7 +181,10 @@ async function normalizeImageInput(input) {
     if (bytes.byteLength > MAX_LOCAL_IMAGE_BYTES) {
         throw new ValidationError("Image binary buffer exceeds the 15 MB limit.");
     }
-    const mime = guessMimeType(bytes);
+    const mime = detectImageMime(bytes);
+    if (!mime) {
+        throw new ValidationError("Unsupported image buffer: only JPEG, PNG, WebP, and GIF images are allowed.");
+    }
     return `data:${mime};base64,${uint8ToBase64(bytes)}`;
 }
 export class ScoreResult {
@@ -214,7 +228,7 @@ export class ScoreResult {
         return this.decision?.action === "allow";
     }
     get flags() {
-        return this.decision?.flags;
+        return (this.decision?.flags ?? {});
     }
     get guardrailsApplied() {
         return this.decision?.guardrails_applied ?? [];
@@ -293,7 +307,7 @@ export class ModSignalClient {
             Accept: "application/json",
             "User-Agent": this.userAgent,
         };
-        if (this.apiKey) {
+        if (requireAuth && this.apiKey) {
             headers.Authorization = `Bearer ${this.apiKey}`;
         }
         if (options.body !== undefined) {
@@ -360,13 +374,14 @@ export class ModSignalClient {
             catch (err) {
                 if (err instanceof ModSignalError)
                     throw err;
+                // Never retry client-side AbortError timeouts (prevents 150s stalls and 2x billing when timeoutMs < 65s)
+                if (err instanceof Error && err.name === "AbortError") {
+                    throw new ModSignalError(`Request timed out after ${this.timeoutMs}ms`);
+                }
                 if (attempt < this.maxRetries) {
                     attempt += 1;
                     await sleep(this.retryBackoffMs * attempt);
                     continue;
-                }
-                if (err instanceof Error && err.name === "AbortError") {
-                    throw new ModSignalError(`Request timed out after ${this.timeoutMs}ms`);
                 }
                 throw new ModSignalError(err instanceof Error ? err.message : String(err));
             }
@@ -416,7 +431,16 @@ export class ModSignalClient {
      * Cross-modal pre-generation safety check (`safety-pro`, `task: "precheck"`, 58 signals).
      * Evaluates a prompt jointly with up to 6 reference images and/or a reference MP4 URL before GPU runs.
      */
-    async precheck(options) {
+    async precheck(options = {}) {
+        if (options.images !== undefined && !Array.isArray(options.images)) {
+            throw new ValidationError("`images` must be an array of image inputs.");
+        }
+        if (options.prompt !== undefined && typeof options.prompt !== "string") {
+            throw new ValidationError("`prompt` must be a string.");
+        }
+        if (options.refVideoUrl !== undefined && typeof options.refVideoUrl !== "string") {
+            throw new ValidationError("`refVideoUrl` must be a string.");
+        }
         const hasPrompt = typeof options.prompt === "string" && options.prompt.trim().length > 0;
         const hasImages = Array.isArray(options.images) && options.images.length > 0;
         const hasRefVideo = typeof options.refVideoUrl === "string" && options.refVideoUrl.trim().length > 0;
@@ -470,7 +494,13 @@ export class ModSignalClient {
     /**
      * Screen a finished MP4 video (auto-sampled 6 frames at 2fps) or custom sampled frame images across 55 signals.
      */
-    async scoreVideo(options) {
+    async scoreVideo(options = {}) {
+        if (options.frames !== undefined && !Array.isArray(options.frames)) {
+            throw new ValidationError("`frames` must be an array of image inputs.");
+        }
+        if (options.videoUrl !== undefined && typeof options.videoUrl !== "string") {
+            throw new ValidationError("`videoUrl` must be a string.");
+        }
         const payload = {
             model: options.model ?? "safety-fast",
             task: "video",

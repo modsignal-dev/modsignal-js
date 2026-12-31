@@ -208,7 +208,7 @@ export interface RawScorePayload {
 export interface WarmupResponse {
   status: string;
   results: Record<string, { model: string; ready: boolean }>;
-  elapsed_ms?: number;
+  elapsed_ms?: number | null;
 }
 
 export interface AccountMeData {
