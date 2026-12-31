@@ -27,7 +27,7 @@ const DEFAULT_BASE_URL = "https://api.modsignal.dev";
 const DEFAULT_TIMEOUT_MS = 75_000;
 const DEFAULT_MAX_RETRIES = 1;
 const DEFAULT_RETRY_BACKOFF_MS = 1_000;
-const SDK_USER_AGENT = "modsignal-js/0.1.2";
+const SDK_USER_AGENT = "modsignal-js/0.1.3";
 const MAX_LOCAL_IMAGE_BYTES = 15 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
@@ -128,12 +128,37 @@ type NodeFsLike = {
   readFileSync(p: string): Uint8Array;
 };
 
+type NodeOsLike = { homedir(): string };
+type NodePathLike = { join(...parts: string[]): string };
+type NodeUrlLike = { fileURLToPath(u: string): string };
+
 function getNodeProcess(): NodeProcessLike | undefined {
   return (globalThis as { process?: NodeProcessLike }).process;
 }
 
-async function tryReadLocalFile(filePath: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+async function resolveLocalFilePath(rawPath: string): Promise<string> {
+  if (rawPath.startsWith("file://")) {
+    const urlModuleId = "node:url";
+    const { fileURLToPath } = (await import(/* @vite-ignore */ urlModuleId)) as NodeUrlLike;
+    try {
+      return fileURLToPath(rawPath);
+    } catch {
+      throw new ValidationError(`Invalid file:// URI: ${rawPath}`);
+    }
+  }
+  if (rawPath.startsWith("~/") || rawPath.startsWith("~\\")) {
+    const osModuleId = "node:os";
+    const pathModuleId = "node:path";
+    const osMod = (await import(/* @vite-ignore */ osModuleId)) as NodeOsLike;
+    const pathMod = (await import(/* @vite-ignore */ pathModuleId)) as NodePathLike;
+    return pathMod.join(osMod.homedir(), rawPath.slice(2));
+  }
+  return rawPath;
+}
+
+async function tryReadLocalFile(rawPath: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
   if (!getNodeProcess()?.versions?.node) return null;
+  const filePath = await resolveLocalFilePath(rawPath);
   const fsModuleId = "node:fs";
   const fs = (await import(/* @vite-ignore */ fsModuleId)) as NodeFsLike;
   if (!fs.existsSync(filePath)) return null;
@@ -183,9 +208,11 @@ async function normalizeImageInput(input: ImageInput): Promise<string> {
     ) {
       return trimmed;
     }
-    const localFile = await tryReadLocalFile(trimmed);
-    if (localFile) {
-      return `data:${localFile.mime};base64,${uint8ToBase64(localFile.bytes)}`;
+    if (trimmed.length <= 4096) {
+      const localFile = await tryReadLocalFile(trimmed);
+      if (localFile) {
+        return `data:${localFile.mime};base64,${uint8ToBase64(localFile.bytes)}`;
+      }
     }
     if (looksLikeLocalPath(trimmed)) {
       throw new ValidationError(
@@ -197,6 +224,12 @@ async function normalizeImageInput(input: ImageInput): Promise<string> {
   }
 
   const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input;
+  if (bytes.byteLength === 0) {
+    throw new ValidationError("Image binary buffer cannot be empty.");
+  }
+  if (bytes.byteLength > MAX_LOCAL_IMAGE_BYTES) {
+    throw new ValidationError("Image binary buffer exceeds the 15 MB limit.");
+  }
   const mime = guessMimeType(bytes);
   return `data:${mime};base64,${uint8ToBase64(bytes)}`;
 }
@@ -322,7 +355,11 @@ export class ModSignalClient {
     const rawBackoff = options.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS;
     this.retryBackoffMs = Number.isFinite(rawBackoff) ? Math.max(0, rawBackoff) : DEFAULT_RETRY_BACKOFF_MS;
     this.userAgent = options.userAgent ?? SDK_USER_AGENT;
-    this.fetchImpl = options.fetch ?? globalThis.fetch;
+    // Bind globalThis.fetch to globalThis so Cloudflare Workers & browsers never throw
+    // `TypeError: Illegal invocation` when invoked as `this.fetchImpl(...)`.
+    const defaultFetch =
+      typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : undefined;
+    this.fetchImpl = options.fetch ?? (defaultFetch as typeof globalThis.fetch);
 
     if (typeof this.fetchImpl !== "function") {
       throw new ModSignalError("Global fetch is unavailable; pass a custom `fetch` implementation.");
@@ -465,11 +502,13 @@ export class ModSignalClient {
     }
     const charged = headers.get("x-modsignal-credits-charged");
     const remaining = headers.get("x-modsignal-credits-remaining");
+    const parsedCharged = charged !== null && charged.trim() !== "" ? Number(charged) : NaN;
+    const parsedRemaining = remaining !== null && remaining.trim() !== "" ? Number(remaining) : NaN;
     return new ScoreResult({
       ...data,
       request_id: requestId,
-      credits_charged: charged !== null ? Number(charged) : data.credits_charged,
-      credits_remaining: remaining !== null ? Number(remaining) : data.credits_remaining,
+      credits_charged: Number.isFinite(parsedCharged) ? parsedCharged : data.credits_charged,
+      credits_remaining: Number.isFinite(parsedRemaining) ? parsedRemaining : data.credits_remaining,
     });
   }
 

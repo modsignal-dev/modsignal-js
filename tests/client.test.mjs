@@ -357,3 +357,60 @@ test("reliability: retries transient 503 once and fails closed on malformed HTTP
     server.close();
   }
 });
+
+test("browser/Workers fetch binding, file:// URI, empty buffer rejection, & non-numeric credit header guard", async () => {
+  const { server, baseUrl } = await startMockServer((req, body, res) => {
+    if (req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok", service: "modsignal-gateway" }));
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "X-ModSignal-Credits-Charged": "not-a-number",
+      "X-ModSignal-Credits-Remaining": "",
+    });
+    res.end(
+      JSON.stringify({
+        request_id: "req_hdr_nan",
+        model: "safety-fast",
+        task: "image",
+        schema: "v6",
+        probs: { adult_explicit: 0.01 },
+        decision: { policy: "balanced_sfw", policy_version: "v3", action: "allow", reason_code: "ok", triggered_signals: [], guardrails_applied: [], flags: {} },
+        latency_ms: 35,
+        total_ms: 50,
+      })
+    );
+  });
+
+  const origFetch = globalThis.fetch;
+  // Simulate strict Browser / Cloudflare Workers globalThis.fetch that rejects non-global `this`
+  globalThis.fetch = function strictFetch(...args) {
+    if (this !== globalThis) {
+      throw new TypeError("Illegal invocation");
+    }
+    return origFetch.apply(globalThis, args);
+  };
+
+  const tmpPng = path.join(os.tmpdir(), `modsignal-fileuri-${Date.now()}.png`);
+  fs.writeFileSync(tmpPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+  try {
+    const client = new ModSignalClient({ apiKey: "ms_live_test", baseUrl });
+    const h = await client.health();
+    assert.equal(h.status, "ok");
+
+    const fileUri = `file:///${tmpPng.replace(/\\/g, "/").replace(/^\/+/, "")}`;
+    const res = await client.scoreImage(fileUri);
+    assert.equal(res.isAllowed, true);
+    assert.equal(res.credits_charged, undefined);
+    assert.equal(res.credits_remaining, undefined);
+
+    await assert.rejects(() => client.scoreImage(new Uint8Array(0)), ValidationError);
+  } finally {
+    globalThis.fetch = origFetch;
+    fs.rmSync(tmpPng, { force: true });
+    server.close();
+  }
+});

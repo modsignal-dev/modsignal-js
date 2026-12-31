@@ -1,6 +1,6 @@
 # ModSignal JavaScript / TypeScript SDK
 
-Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](https://modsignal.dev) — the 58-signal cross-modal pre-generation and visual content safety API built for AI image, video, virtual try-on, and 18+ age-gated apps.
+Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](https://modsignal.dev/?ref=npm) — the 58-signal cross-modal pre-generation and visual content safety API built for AI image, video, virtual try-on, and 18+ age-gated apps.
 
 - **Zero runtime dependencies** — uses native `fetch` (Node.js 18+, Cloudflare Workers, Deno, Bun, Next.js Edge/Server).
 - **Dual ESM + CommonJS + full TypeScript types** (`ALL_SIGNALS_58`, `ALL_SIGNALS_50`, `CONFIGURABLE_EXPOSURE_SIGNALS`, `EXTENDED_VISUAL_FACETS`, `PolicyDecision`, nullable `overrides`).
@@ -14,7 +14,7 @@ Official **zero-dependency** TypeScript & JavaScript client for [ModSignal](http
 npm install modsignal
 ```
 
-Get a free API key with **500 sandbox credits** at [modsignal.dev/dashboard](https://modsignal.dev/dashboard/).
+Get a free API key with **500 sandbox credits** at [modsignal.dev/dashboard](https://modsignal.dev/dashboard/?ref=npm).
 
 ```bash
 export MODSIGNAL_API_KEY="ms_live_your_key"
